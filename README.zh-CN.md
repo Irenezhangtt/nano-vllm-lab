@@ -17,7 +17,7 @@
 | Decode 优先混合调度 | Decode 先占用预算，Prefill 每轮合计最多 1,024 个 token。两组在一轮内串行执行。 | 真实混合轮先回放 Decode Graph，再执行 1,024-token Eager Prefill。 |
 | 自定义分页 GQA Decode | Triton 内核根据块表读取 KV，用 FP32 累加完成在线 Softmax。 | 同一个 Graph 正确回放更新后的页表。Qwen3 跨页生成时，与 FlashAttention 对照的 3 步最高分候选一致。 |
 | FP8 E4M3 KV | 按 token、按 KV 头分别量化 K 和 V，保存 FP32 scale。Decode 在内核里还原正在读取的数据块。 | 真实模型通过 FP8 前缀复用、分段 Prefill 和 Graph Decode。 |
-| 前缀页回收 | 优先覆盖不可复用的空闲页。被再次命中的前缀在释放时刷新淘汰顺序。 | CPU 回归测试确认最近复用的前缀在发生淘汰时被保留。 |
+| 基于LRU的前缀页回收 | 优先覆盖不可复用的空闲页。被再次命中的前缀在释放时刷新淘汰顺序。 | CPU 回归测试确认最近复用的前缀在发生淘汰时被保留。 |
 | 可选 Decode 页预留 | Prefill 准入时计入已接纳请求后续可能需要的 KV 页。 | 扩页冲突用例里第 8 条先排队，8 条最终都完成，抢占从 1 次降到 0 次。 |
 | 并发 HTTP/SSE | 单推理循环管理 GPU，HTTP 线程提交请求并发送流式快照。 | 两条 SSE 流均完成，服务端记录同轮 Decode 1 个 token、Prefill 737 个 token。 |
 

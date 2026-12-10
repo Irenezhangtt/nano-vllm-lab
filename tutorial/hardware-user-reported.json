@@ -1,0 +1,23 @@
+{
+  "reported_on": "2026-12-08",
+  "source": "User-provided nvidia-smi information; not remotely verified",
+  "device": "ROG",
+  "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "nvidia_smi_version": "555.97",
+  "driver_version": "555.97",
+  "driver_cuda_version_display": "12.5",
+  "vram_mib": 8188,
+  "desktop_or_laptop_variant": "laptop",
+  "windows_version": null,
+  "wsl_installed": true,
+  "wsl_version": 2,
+  "linux_distribution": "Ubuntu",
+  "linux_distribution_state": "Running",
+  "ubuntu_release": null,
+  "linux_python_version": null,
+  "gpu_visible_inside_wsl": null,
+  "torch_version": null,
+  "torch_cuda_runtime": null,
+  "nvcc_version": null,
+  "gpu_kernel_smoke_test_passed": false
+}

@@ -53,9 +53,14 @@ class BlockManager:
     def _deallocate_block(self, block_id: int):
         assert self.blocks[block_id].ref_count == 0
         self.used_block_ids.remove(block_id)
-        self.free_block_ids.append(block_id)
+        block = self.blocks[block_id]
+        if block.hash != -1 and self.hash_to_block_id.get(block.hash) == block_id:
+            # Keep reusable pages behind empty pages, oldest release first.
+            self.free_block_ids.append(block_id)
+        else:
+            self.free_block_ids.appendleft(block_id)
 
-    def can_allocate(self, seq: Sequence) -> int:
+    def can_allocate(self, seq: Sequence, *, reserved_pages: int = 0) -> int:
         h = -1
         num_cached_blocks = 0
         num_new_blocks = seq.num_blocks
@@ -68,7 +73,7 @@ class BlockManager:
             num_cached_blocks += 1
             if block_id in self.used_block_ids:
                 num_new_blocks -= 1
-        if len(self.free_block_ids) < num_new_blocks:
+        if len(self.free_block_ids) < num_new_blocks + reserved_pages:
             return -1
         return num_cached_blocks
 
@@ -116,5 +121,12 @@ class BlockManager:
             block = self.blocks[seq.block_table[i]]
             token_ids = seq.block(i)
             h = self.compute_hash(token_ids, h)
+            previous_id = self.hash_to_block_id.get(h)
             block.update(h, token_ids)
             self.hash_to_block_id[h] = block.block_id
+            if previous_id is not None and previous_id != block.block_id:
+                previous = self.blocks[previous_id]
+                if previous.ref_count == 0:
+                    # The hash index now points elsewhere. Reclaim this copy first.
+                    self.free_block_ids.remove(previous_id)
+                    self.free_block_ids.appendleft(previous_id)

@@ -1,0 +1,23 @@
+{
+  "upstream": "https://github.com/GeeeekExplorer/nano-vllm",
+  "commit": "bb823b3e06983d71485a8e1f23715ebd87d98ef8",
+  "retrieved_on": "2026-12-08",
+  "upstream_python": ">=3.10,<3.13",
+  "upstream_block_size": 256,
+  "local_stage": "01-cpu-control-plane",
+  "implemented_in_this_lab": [
+    "Pinned upstream checkout with original MIT license",
+    "Lazy public LLM import for CPU control-plane lessons",
+    "CPU tests for original BlockManager and Scheduler",
+    "Hardware/dependency diagnostic and block lifecycle exercise"
+  ],
+  "not_yet_implemented_in_this_lab": [
+    "Explicit benchmark metrics and ablation flags",
+    "Custom BF16 paged GQA attention and small-page prefill adaptation",
+    "448-token shared-prefix benchmark at compatible block size",
+    "Graph-safe custom Decode kernel and static context experiments",
+    "Decode-first mixed scheduling",
+    "FP8 KV integrated with original nano-vLLM model runner",
+    "HTTP serving and target GPU performance validation"
+  ]
+}

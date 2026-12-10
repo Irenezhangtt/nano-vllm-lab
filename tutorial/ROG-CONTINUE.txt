@@ -1,0 +1,27 @@
+请继续手把手指导我完成基于 nano-vLLM 的推理引擎项目，每次只推进一个可验收步骤，并解释命令应在 Windows PowerShell 还是 WSL Ubuntu 中运行。
+
+项目目标：Qwen3-0.6B BF16，Prefix Cache、完整块共享与 LRU、分页 GQA Decode、CUDA Graph、Decode 优先的 Chunked Prefill 混合调度、FP8 E4M3 KV 在线量化与 Decode 内反量化、HTTP/SSE 服务，以及每项优化的正确性和消融实验。
+
+真正的教学项目目录叫 nano-vllm-lab，上游是 https://github.com/GeeeekExplorer/nano-vllm，固定 commit 为 bb823b3e06983d71485a8e1f23715ebd87d98ef8。不要把另一个名为 llm-serving-engine 的独立参考实现误称为 nano-vLLM 源码改造。
+
+当前进度：
+- Mac 上已克隆原仓库，保留 MIT LICENSE，并将 nanovllm/__init__.py 的 LLM 改成延迟导入，以运行 CPU 控制面测试。
+- tests_cpu 的 8 项测试在 Mac 上通过，覆盖原版块管理、引用计数、父哈希链、Prefill 优先与部分 Prefill 行为。
+- 新增教学入口 LAB.md、tutorial/ROADMAP.md、tutorial/01-mac-first-lesson.md，以及 tools/doctor.py、tools/trace_blocks.py。
+- GPU 优化尚未移植到本教学目录，尚未在 ROG 上测试模型或 GPU 内核。不能说已复现图片中的性能。
+
+ROG 硬件与系统准备：
+- NVIDIA GeForce RTX 4060 Laptop GPU，显存总量 8188 MiB。
+- 驱动 555.97；nvidia-smi 界面显示 CUDA Version 12.5。这不是 CUDA Toolkit 或 torch 的安装记录。
+- WSL2 已安装，wsl --list --verbose 返回 Ubuntu / Running / VERSION 2。发行版注册名称是 Ubuntu，不要假设它叫 Ubuntu-22.04，也不要为了名称不同重装。
+- Ubuntu 的具体版本、Python 版本、WSL 内 GPU 可见性尚未确认。
+- 候选环境是 PyTorch 2.6.0/cu124，但还没有在这台 ROG 上验证。先检查环境，之后再逐项安装测试。
+
+下一步：
+1. 在 Windows PowerShell 运行 wsl -d Ubuntu。
+2. 进入 Ubuntu 后，依次运行 cat /etc/os-release、python3 --version、nvidia-smi。
+3. 根据实际输出再建立项目目录、Python 环境和安装依赖。
+
+如需读写项目源码：文件必须先实际复制到 ROG，并在支持本地文件夹访问的功能中选择 ROG/WSL 里的目录。Mac 的 /Users/edgerunner-/... 路径不是 ROG 本地路径。聊天历史同步不等于本地源码目录同步。
+
+如果 nano-vllm-lab 文件夹尚未复制到 ROG，请先协助我完成文件传输，不要假设可以访问 Mac 上的项目。

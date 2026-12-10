@@ -7,6 +7,7 @@ from multiprocessing.shared_memory import SharedMemory
 from nanovllm.config import Config
 from nanovllm.engine.sequence import Sequence
 from nanovllm.models.qwen3 import Qwen3ForCausalLM
+from nanovllm.layers.attention import Attention
 from nanovllm.layers.sampler import Sampler
 from nanovllm.utils.context import set_context, get_context, reset_context
 from nanovllm.utils.loader import load_model
@@ -29,6 +30,9 @@ class ModelRunner:
         torch.set_default_dtype(hf_config.dtype)
         torch.set_default_device("cuda")
         self.model = Qwen3ForCausalLM(hf_config)
+        for module in self.model.modules():
+            if isinstance(module, Attention):
+                module.decode_backend = config.decode_backend
         load_model(self.model, config.model)
         self.sampler = Sampler()
         self.warmup_model()
@@ -109,15 +113,41 @@ class ModelRunner:
         current = torch.cuda.memory_stats()["allocated_bytes.all.current"]
         num_kv_heads = hf_config.num_key_value_heads // self.world_size
         head_dim = getattr(hf_config, "head_dim", hf_config.hidden_size // hf_config.num_attention_heads)
-        block_bytes = 2 * hf_config.num_hidden_layers * self.block_size * num_kv_heads * head_dim * hf_config.dtype.itemsize
-        config.num_kvcache_blocks = int(total * config.gpu_memory_utilization - used - peak + current) // block_bytes
+        use_fp8 = config.kv_cache_dtype == "fp8_e4m3"
+        cache_dtype = torch.float8_e4m3fn if use_fp8 else hf_config.dtype
+        vector_bytes = head_dim * cache_dtype.itemsize
+        if use_fp8:
+            vector_bytes += torch.float32.itemsize
+        block_bytes = (
+            2 * hf_config.num_hidden_layers * self.block_size * num_kv_heads * vector_bytes
+        )
+        available_bytes = int(total * config.gpu_memory_utilization - used - peak + current)
+        if config.kv_cache_budget_mib is not None:
+            if config.kv_cache_budget_mib <= 0:
+                raise ValueError("kv_cache_budget_mib must be positive")
+            requested_bytes = config.kv_cache_budget_mib * 1024 * 1024
+            if requested_bytes > available_bytes:
+                raise ValueError("Requested KV budget exceeds available GPU memory")
+            available_bytes = requested_bytes
+        config.num_kvcache_blocks = available_bytes // block_bytes
         assert config.num_kvcache_blocks > 0
-        self.kv_cache = torch.empty(2, hf_config.num_hidden_layers, config.num_kvcache_blocks, self.block_size, num_kv_heads, head_dim)
+        cache_shape = (
+            2, hf_config.num_hidden_layers, config.num_kvcache_blocks,
+            self.block_size, num_kv_heads, head_dim,
+        )
+        self.kv_cache = torch.empty(cache_shape, dtype=cache_dtype, device="cuda")
+        self.kv_scales = (
+            torch.empty(cache_shape[:-1], dtype=torch.float32, device="cuda")
+            if use_fp8 else None
+        )
         layer_id = 0
         for module in self.model.modules():
             if hasattr(module, "k_cache") and hasattr(module, "v_cache"):
                 module.k_cache = self.kv_cache[0, layer_id]
                 module.v_cache = self.kv_cache[1, layer_id]
+                if self.kv_scales is not None:
+                    module.k_scales = self.kv_scales[0, layer_id]
+                    module.v_scales = self.kv_scales[1, layer_id]
                 layer_id += 1
 
     def prepare_block_tables(self, seqs: list[Sequence]):
@@ -159,14 +189,28 @@ class ModelRunner:
                 else:
                     slot_end = seq.block_table[i] * self.block_size + end - i * self.block_size
                 slot_mapping.extend(range(slot_start, slot_end))
-        if cu_seqlens_k[-1] > cu_seqlens_q[-1]:    # prefix cache
-            block_tables = self.prepare_block_tables(seqs)
+        prefill_cache_slots = None
+        if cu_seqlens_k[-1] > cu_seqlens_q[-1]:
+            if self.config.kv_cache_dtype == "fp8_e4m3":
+                # Pack the valid cache positions in the order expected by cu_seqlens_k.
+                packed_slots = [
+                    seq.block_table[pos // self.block_size] * self.block_size
+                    + pos % self.block_size
+                    for i, seq in enumerate(seqs)
+                    for pos in range(cu_seqlens_k[i + 1] - cu_seqlens_k[i])
+                ]
+                prefill_cache_slots = torch.tensor(
+                    packed_slots, dtype=torch.long, pin_memory=True
+                ).cuda(non_blocking=True)
+            else:
+                block_tables = self.prepare_block_tables(seqs)
         input_ids = torch.tensor(input_ids, dtype=torch.int64, pin_memory=True).cuda(non_blocking=True)
         positions = torch.tensor(positions, dtype=torch.int64, pin_memory=True).cuda(non_blocking=True)
         cu_seqlens_q = torch.tensor(cu_seqlens_q, dtype=torch.int32, pin_memory=True).cuda(non_blocking=True)
         cu_seqlens_k = torch.tensor(cu_seqlens_k, dtype=torch.int32, pin_memory=True).cuda(non_blocking=True)
         slot_mapping = torch.tensor(slot_mapping, dtype=torch.int32, pin_memory=True).cuda(non_blocking=True)
         set_context(True, cu_seqlens_q, cu_seqlens_k, max_seqlen_q, max_seqlen_k, slot_mapping, None, block_tables)
+        get_context().prefill_cache_slots = prefill_cache_slots
         return input_ids, positions
 
     def prepare_decode(self, seqs: list[Sequence]):

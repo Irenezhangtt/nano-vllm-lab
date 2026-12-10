@@ -121,6 +121,27 @@ curl -N -sS http://127.0.0.1:8000/generate \
 
 服务发送包含累计文本的 `snapshot`，最后发送 `done`。启动时可加 `--kv-dtype bf16` 对照 BF16，或加 `--reserve-decode-pages` 开启页预留。
 
+## Docker 与 Kubernetes 部署验证
+
+Nano-vLLM 负责推理，Qwen3-0.6B 提供模型权重，Kubernetes 负责调度容器并提供服务入口。模型权重独立于镜像，以只读方式挂载。FP8 优化应用于 KV Cache。
+
+```mermaid
+flowchart LR
+    C["本地客户端 · 端口 18080"] --> F["kubectl port-forward"]
+    F --> S["ClusterIP Service · 端口 8000"]
+    S --> P["Minikube Pod · nano-vLLM"]
+    W["Qwen3-0.6B · 只读权重"] --> P
+    G["RTX 4060 · nvidia.com/gpu: 1"] --> P
+```
+
+| 验证项 | 实测结果 |
+| --- | --- |
+| Docker GPU 容器 | 容器识别到 RTX 4060，推理服务的 `/health` 返回 HTTP 200。 |
+| Kubernetes GPU 分配 | 请求 1 张 GPU 的 Minikube 测试 Pod 成功完成，并识别到 RTX 4060。 |
+| Kubernetes 服务与实际推理 | 单副本 Deployment 成功就绪。通过端口转发访问 Service，收到 SSE 快照，最终返回 `done` 和 `output_tokens: 24`。 |
+
+镜像入口脚本让 Triton 的链接器能在 WSL2 环境中找到 NVIDIA 驱动库。Minikube 使用导入节点的本地镜像 `nano-vllm-lab:k8s`，并从节点的 `/mnt/nanovllm-model` 挂载权重。本次 Kubernetes 实验验证了端到端推理链路。上面的性能数据来自本地推理引擎基准。
+
 ## 上游与许可
 
 基于 [GeeeekExplorer/nano-vllm](https://github.com/GeeeekExplorer/nano-vllm) 的 `bb823b3e06983d71485a8e1f23715ebd87d98ef8` 提交，采用 [MIT 许可](LICENSE)。

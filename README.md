@@ -116,6 +116,27 @@ curl -N -sS http://127.0.0.1:8000/generate \
 
 The stream emits `snapshot` events followed by `done`. Each snapshot contains the text generated so far. Use `--kv-dtype bf16` to compare with BF16 or `--reserve-decode-pages` to enable admission-time page reservation.
 
+## Docker and Kubernetes validation
+
+Nano-vLLM runs inference, Qwen3-0.6B supplies the model weights, and Kubernetes schedules and exposes the inference container. The model weights are mounted read-only separately from the image. The FP8 optimization applies to the KV cache.
+
+```mermaid
+flowchart LR
+    C["Local client · port 18080"] --> F["kubectl port-forward"]
+    F --> S["ClusterIP Service · port 8000"]
+    S --> P["Minikube Pod · nano-vLLM"]
+    W["Qwen3-0.6B · read-only weights"] --> P
+    G["RTX 4060 · nvidia.com/gpu: 1"] --> P
+```
+
+| Check | Observed result |
+| --- | --- |
+| Docker GPU container | RTX 4060 detected. The inference service returned HTTP 200 from `/health`. |
+| Kubernetes GPU allocation | A Minikube smoke-test Pod requesting one GPU completed and reported the RTX 4060. |
+| Kubernetes service and inference | The single-replica Deployment rolled out. A request through the Service via port-forward streamed SSE snapshots and ended with `done` and `output_tokens: 24`. |
+
+The image entrypoint makes the NVIDIA driver library available to Triton's linker under WSL2. The Minikube deployment used the locally imported `nano-vllm-lab:k8s` image and weights staged in the node at `/mnt/nanovllm-model`. The Kubernetes run was an end-to-end smoke test. The performance numbers above came from local engine benchmarks.
+
 ## Upstream and license
 
 Based on [GeeeekExplorer/nano-vllm](https://github.com/GeeeekExplorer/nano-vllm) at `bb823b3e06983d71485a8e1f23715ebd87d98ef8`. Distributed under the [MIT license](LICENSE).

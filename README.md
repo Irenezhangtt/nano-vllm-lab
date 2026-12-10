@@ -1,5 +1,7 @@
 # Nano-vLLM Lab
 
+**English** · [简体中文](README.zh-CN.md)
+
 **A single-GPU inference engine for Qwen3-0.6B, extended from nano-vLLM and tested on an RTX 4060 Laptop GPU (8 GiB) under WSL2.** This project adds decode-first scheduling, a graph-safe Triton paged GQA kernel, FP8 KV caching, and a concurrent HTTP/SSE service.
 
 | **1.94× KV capacity** | **−73.3% p95 TPOT** | **1 → 0 preemptions** |
@@ -50,7 +52,20 @@ FP8 E4M3   ███████████████████   17,920 to
 
 With 2,048-token prompts, the number of requests that could enter the first Decode step together without preemption rose from **4 to 7**. With a fixed four-request batch, FP8 Decode throughput rose from **367.17 to 388.87 tok/s (+5.9%)**. Whole-batch output throughput rose from **118.80 to 120.77 tok/s (+1.7%)**. That benchmark used 2,048 input tokens and 16 output tokens per request.
 
-**Mixed scheduling, 128 simultaneous arrivals** · Half the prompts had 128 tokens and half had 2,048 tokens. Each request generated 16 tokens.
+**Mixed scheduling across three load levels** · TPOT P95 in milliseconds, lower is better. Each block represents approximately 5 ms.
+
+```text
+ 32  Graph Full          ███████████████████████       116.27
+     Graph + Static 1024 ████████                      41.31
+
+ 64  Graph Full          ████████████████████████████  139.91
+     Graph + Static 1024 ████████                      39.89
+
+128  Graph Full          ████████████████████████████  138.87
+     Graph + Static 1024 ███████                       37.14
+```
+
+Short and long prompts were evenly split at 128 and 2,048 tokens. Each request generated 16 tokens. At 128 simultaneous arrivals:
 
 | Metric | Graph Full | Graph + Static 1024 | Change |
 | --- | ---: | ---: | ---: |
@@ -61,6 +76,14 @@ With 2,048-token prompts, the number of requests that could enter the first Deco
 **TTFT** measures time to the first token. **TPOT** is each request’s average time per output token after the first, summarized here at the 95th percentile. Decode priority reduced generation gaps once requests started, at the cost of a longer wait for the slowest requests to start.
 
 **Optional page reservation, eight 2,048-token requests** · Measured on the Prefill-first path to reproduce the page-boundary conflict.
+
+```mermaid
+flowchart LR
+    A["8 requests × 2,048 tokens · 70 pages"] --> B["Off · all 8 start Prefill"]
+    B --> C["First Decode needs 72 pages · 1 preemption"]
+    A --> D["On · admit 7 requests first"]
+    D --> E["Eighth waits for pages · 0 preemptions"]
+```
 
 | Metric | Off | On |
 | --- | ---: | ---: |
